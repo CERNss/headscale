@@ -17,6 +17,8 @@ interface HeadplaneUserRowProps {
   canEditGroups?: boolean;
   policyGroups?: string[];
   policyHasComments?: boolean;
+  // headscale-plane: identity is fixed by headscale, nothing to link.
+  canLink?: boolean;
 }
 
 export default function HeadplaneUserRow({
@@ -27,6 +29,7 @@ export default function HeadplaneUserRow({
   canEditGroups,
   policyGroups,
   policyHasComments,
+  canLink = true,
 }: HeadplaneUserRowProps) {
   const displayName = user.linkedHeadscaleUser?.displayName || user.name || user.email || user.sub;
   const displayUsername =
@@ -74,6 +77,7 @@ export default function HeadplaneUserRow({
       <TableCell className="w-12 text-right align-middle">
         <MenuOptions
           canEditGroups={canEditGroups}
+          canLink={canLink}
           currentLink={user.headscaleUserId ?? undefined}
           headscaleUsers={headscaleUsers}
           isOwner={isOwner}

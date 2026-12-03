@@ -108,6 +108,7 @@ type Headscale struct {
 	// Things that generate changes
 	extraRecordMan *dns.ExtraRecordsMan
 	authProvider   AuthProvider
+	web            *webConsole // headscale-plane
 	mapBatcher     *mapper.Batcher
 
 	clientStreamsOpen sync.WaitGroup
@@ -214,6 +215,13 @@ func NewHeadscale(cfg *types.Config) (*Headscale, error) {
 	}
 
 	app.authProvider = authProvider
+
+	if cfg.Web.Enabled { // headscale-plane
+		app.web, err = newWebConsole(&app)
+		if err != nil {
+			return nil, err
+		}
+	}
 
 	if app.cfg.TailcfgDNSConfig != nil && app.cfg.TailcfgDNSConfig.Proxied { // if MagicDNS
 		// TODO(kradalby): revisit why this takes a list.
@@ -578,6 +586,13 @@ func (h *Headscale) createRouter(grpcMux *grpcRuntime.ServeMux) *chi.Mux {
 		r.Get("/oidc/callback", provider.OIDCCallbackHandler)
 		r.Get("/register/confirm/{auth_id}", provider.RegisterConfirmGetHandler)
 		r.Post("/register/confirm/{auth_id}", provider.RegisterConfirmHandler)
+	}
+
+	if h.web != nil { // headscale-plane
+		r.Get("/web/login", h.web.LoginHandler)
+		r.Get("/web/logout", h.web.LogoutHandler)
+		r.Handle(h.cfg.Web.Path, http.HandlerFunc(h.web.ProxyHandler))
+		r.Handle(h.cfg.Web.Path+"/*", http.HandlerFunc(h.web.ProxyHandler))
 	}
 
 	r.Get("/apple", h.AppleConfigMessage)

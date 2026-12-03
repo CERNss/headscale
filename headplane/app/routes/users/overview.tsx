@@ -174,6 +174,7 @@ export async function loader({ request, context }: Route.LoaderArgs) {
     policyHasComments,
     currentUserId: isUserPrincipal(principal) ? principal.user.id : undefined,
     isOwner,
+    headscaleIdentity: config.server.proxy_auth?.headscale_identity === true,
     oidc: config.oidc ? { manageUrl: config.oidc.manage_url ?? config.oidc.issuer } : undefined,
     magic,
     apiError,
@@ -195,7 +196,9 @@ export default function Page({ loaderData }: Route.ComponentProps) {
           <CreateUser isDisabled={!loaderData.writable} isOidc={loaderData.oidc !== undefined} />
         }
         description={
-          loaderData.oidc ? (
+          loaderData.headscaleIdentity ? (
+            <>People in your tailnet. Everyone signs in once, through single sign-on.</>
+          ) : loaderData.oidc ? (
             <>
               People who can sign in to Headplane, managed through your{" "}
               <Link external styled to={loaderData.oidc.manageUrl}>
@@ -246,6 +249,7 @@ export default function Page({ loaderData }: Route.ComponentProps) {
                   isOwner={loaderData.isOwner}
                   key={user.id}
                   headscaleUsers={loaderData.headscaleUsersForLink}
+                  canLink={!loaderData.headscaleIdentity}
                   policyGroups={loaderData.policyGroups}
                   policyHasComments={loaderData.policyHasComments}
                   user={user}
@@ -258,10 +262,23 @@ export default function Page({ loaderData }: Route.ComponentProps) {
 
       {!loaderData.apiError && loaderData.unlinkedHeadscaleUsers.length > 0 && (
         <section className="mt-10">
-          <h2 className="font-semibold">Unlinked Headscale users</h2>
-          <p className="text-muted mb-2 text-sm">
-            These Headscale users have no Headplane account, so Headplane can't manage their access.
-          </p>
+          {loaderData.headscaleIdentity ? (
+            <>
+              <h2 className="font-semibold">Not signed in to the console yet</h2>
+              <p className="text-muted mb-2 text-sm">
+                These users only use Tailscale so far. They get the default console role the first
+                time they sign in.
+              </p>
+            </>
+          ) : (
+            <>
+              <h2 className="font-semibold">Unlinked Headscale users</h2>
+              <p className="text-muted mb-2 text-sm">
+                These Headscale users have no Headplane account, so Headplane can't manage their
+                access.
+              </p>
+            </>
+          )}
           <Table>
             <thead>
               <tr>

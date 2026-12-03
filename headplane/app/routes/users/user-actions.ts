@@ -1,6 +1,11 @@
 import * as v from "valibot";
 
-import { authContext, headscaleLiveStoreContext, requestApiContext } from "~/server/context";
+import {
+  appConfigContext,
+  authContext,
+  headscaleLiveStoreContext,
+  requestApiContext,
+} from "~/server/context";
 import type { HeadscaleClient } from "~/server/headscale/api";
 import { isDataWithApiError } from "~/server/headscale/api/error-client";
 import { usersResource } from "~/server/headscale/live-store";
@@ -34,6 +39,8 @@ export const userAction = createAction({
       principal,
       api,
       auth: context.get(authContext),
+      headscaleIdentity:
+        context.get(appConfigContext).server.proxy_auth?.headscale_identity === true,
       refresh: () => liveStore.refresh(usersResource, api),
     };
   },
@@ -123,7 +130,14 @@ export const userAction = createAction({
         headplane_user_id: id,
         headscale_user_id: v.pipe(v.string(), v.minLength(1, "Choose a Headscale user.")),
       },
-      async handler(input, { api, auth }) {
+      async handler(input, { api, auth, headscaleIdentity }) {
+        if (headscaleIdentity) {
+          throw new ActionError(
+            "Accounts are tied to their Headscale user and can't be relinked.",
+            400,
+          );
+        }
+
         const user = await requireHeadplaneUser(auth, input.headplane_user_id);
         const [headscaleUser] = await api.users.list({ id: input.headscale_user_id });
         if (headscaleUser?.id !== input.headscale_user_id) {

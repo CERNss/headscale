@@ -19,6 +19,7 @@ interface MenuProps {
   canEditGroups?: boolean;
   policyGroups?: string[];
   policyHasComments?: boolean;
+  canLink?: boolean;
 }
 
 type Modal = "delete" | "reassign" | "link" | "transfer" | "groups" | null;
@@ -32,6 +33,7 @@ export default function UserMenu({
   canEditGroups,
   policyGroups,
   policyHasComments,
+  canLink = true,
 }: MenuProps) {
   const [modal, setModal] = useState<Modal>(null);
 
@@ -112,9 +114,11 @@ export default function UserMenu({
           >
             Change role
           </MenuItem>
-          <MenuItem onClick={() => setModal("link")}>
-            {isLinked ? "Change linked user" : "Link Headscale user"}
-          </MenuItem>
+          {canLink && (
+            <MenuItem onClick={() => setModal("link")}>
+              {isLinked ? "Change linked user" : "Link Headscale user"}
+            </MenuItem>
+          )}
           {canEditGroups && user.linkedHeadscaleUser && (
             <MenuItem onClick={() => setModal("groups")}>Edit groups</MenuItem>
           )}

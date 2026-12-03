@@ -1,0 +1,31 @@
+# headplane config for headscale-plane. Its own oidc: section is removed:
+# sign-in happens in headscale (/web/login).
+server:
+  host: "0.0.0.0"
+  port: 3000
+  base_path: "/admin"
+  base_url: "https://headscale.example.com"
+  cookie_secure: true
+  cookie_max_age: 86400
+  data_path: "/var/lib/headplane"
+  # cookie_secret: from secret.env (HEADPLANE_SERVER__COOKIE_SECRET)
+  proxy_auth:
+    enabled: true
+    # Only headscale's fixed address on the private console network.
+    allowed_cidrs: ["172.31.250.2/32"]
+    headscale_identity: true
+    default_role: auditor
+    # OIDC identities (headscale users.provider_identifier) that are always owners.
+    bootstrap_owners:
+      - "https://idp.example.com/<owner-oidc-subject>"
+
+headscale:
+  url: "http://172.31.250.2:8080"
+  public_url: "https://headscale.example.com"
+  config_path: "/etc/headscale/config.yaml"
+  # api_key: from secret.env (HEADPLANE_HEADSCALE__API_KEY)
+
+integration:
+  agent: {enabled: false}
+  docker: {enabled: false}
+  proc: {enabled: false}

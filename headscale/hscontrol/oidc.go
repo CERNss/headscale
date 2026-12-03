@@ -63,6 +63,10 @@ type AuthInfo struct {
 	AuthID       types.AuthID
 	Verifier     *string
 	Registration bool
+
+	// headscale-plane: Web marks a browser login to the admin console.
+	Web      bool
+	ReturnTo string
 }
 
 type AuthProviderOIDC struct {
@@ -282,6 +286,10 @@ func (a *AuthProviderOIDC) OIDCCallbackHandler(
 	// A cookie-bound callback spends its state even if authentication fails;
 	// retrying then requires a fresh login flow rather than reusing the callback.
 	authInfo := a.getAuthInfoFromState(state)
+	if authInfo == nil && a.h.web != nil { // headscale-plane: stateless web login
+		authInfo = a.h.web.authInfoFromCookie(writer, req, state)
+	}
+
 	if authInfo == nil {
 		httpUserError(writer, NewHTTPError(http.StatusGone, "login session expired, try again", nil))
 		return
@@ -378,6 +386,13 @@ func (a *AuthProviderOIDC) OIDCCallbackHandler(
 			"could not create or update user",
 			err,
 		))
+
+		return
+	}
+
+	// headscale-plane: browser login to the admin console.
+	if authInfo.Web && a.h.web != nil {
+		a.h.web.finishLogin(writer, req, user, authInfo.ReturnTo)
 
 		return
 	}

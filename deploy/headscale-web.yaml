@@ -1,0 +1,6 @@
+# Append to headscale config.yaml (oidc: section must already be configured).
+web:
+  enabled: true
+  path: /admin
+  upstream: http://172.31.250.3:3000
+  session_max_age: 24h

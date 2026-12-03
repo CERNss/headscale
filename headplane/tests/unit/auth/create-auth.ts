@@ -15,6 +15,9 @@ export function createTestAuth(
       emailHeader?: string;
       nameHeader?: string;
       pictureHeader?: string;
+      headscaleIdentity?: boolean;
+      bootstrapOwners?: string[];
+      defaultRole?: string;
     };
   } = {},
 ) {

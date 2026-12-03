@@ -47,6 +47,9 @@ interface ProxyAuthOptions {
   emailHeader?: string;
   nameHeader?: string;
   pictureHeader?: string;
+  headscaleIdentity?: boolean;
+  bootstrapOwners?: string[];
+  defaultRole?: string;
 }
 
 interface CookiePayload {
@@ -119,6 +122,28 @@ interface CidrRange {
 
 const DEFAULT_PROXY_AUTH_CIDRS = ["127.0.0.1/32", "::1/128"];
 const DEFAULT_PROXY_AUTH_USER_HEADER = "Remote-User";
+
+// headscale-plane: headers injected by headscale's /admin reverse proxy.
+const HEADSCALE_IDENTITY_HEADERS = {
+  id: "X-Headscale-User-Id",
+  email: "X-Headscale-User-Email",
+  name: "X-Headscale-User-Name",
+  picture: "X-Headscale-User-Picture",
+  providerId: "X-Headscale-User-Provider-Id",
+};
+
+function decodeHeader(value: string | null | undefined): string | undefined {
+  const trimmed = value?.trim();
+  if (!trimmed) {
+    return;
+  }
+
+  try {
+    return decodeURIComponent(trimmed);
+  } catch {
+    return trimmed;
+  }
+}
 
 function normalizeIpAddress(address: string): string {
   if (address.startsWith("::ffff:")) {
@@ -392,6 +417,10 @@ export function createAuthService(opts: AuthServiceOptions): AuthService {
       return;
     }
 
+    if (opts.proxyAuth.headscaleIdentity) {
+      return resolveHeadscaleIdentityPrincipal(request);
+    }
+
     const userHeader = opts.proxyAuth.userHeader ?? DEFAULT_PROXY_AUTH_USER_HEADER;
     const proxyUser = request.headers.get(userHeader)?.trim();
     if (!proxyUser) {
@@ -423,6 +452,57 @@ export function createAuthService(opts: AuthServiceOptions): AuthService {
         email: email || undefined,
         username: proxyUser,
       },
+    });
+  }
+
+  // headscale-plane: the request was authenticated by headscale's web login,
+  // so the headscale user *is* the console user. The local row only stores
+  // the console role and is bound to the headscale user id from the start.
+  async function resolveHeadscaleIdentityPrincipal(
+    request: Request,
+  ): Promise<Principal | undefined> {
+    const hsUserId = request.headers.get(HEADSCALE_IDENTITY_HEADERS.id)?.trim();
+    if (!hsUserId || !/^\d+$/.test(hsUserId)) {
+      return;
+    }
+
+    const email = decodeHeader(request.headers.get(HEADSCALE_IDENTITY_HEADERS.email));
+    const name = decodeHeader(request.headers.get(HEADSCALE_IDENTITY_HEADERS.name)) ?? email;
+    const picture = decodeHeader(request.headers.get(HEADSCALE_IDENTITY_HEADERS.picture));
+
+    const userId = await findOrCreateUser(
+      `hs:${hsUserId}`,
+      { name: name ?? `user ${hsUserId}`, email, picture },
+      { initialRole: opts.proxyAuth?.defaultRole },
+    );
+
+    // Bootstrap owners match the immutable OIDC identity (issuer/sub), never
+    // email: email may be unverified depending on headscale's OIDC settings.
+    const providerId = decodeHeader(request.headers.get(HEADSCALE_IDENTITY_HEADERS.providerId));
+    const isBootstrapOwner =
+      providerId !== undefined && (opts.proxyAuth?.bootstrapOwners ?? []).includes(providerId);
+
+    const [row] = await opts.db.select().from(users).where(eq(users.id, userId)).limit(1);
+    if (row && (row.headscale_user_id !== hsUserId || (isBootstrapOwner && row.role !== "owner"))) {
+      await opts.db
+        .update(users)
+        .set({ headscale_user_id: null })
+        .where(sql`${users.headscale_user_id} = ${hsUserId} AND ${users.id} != ${userId}`);
+      await opts.db
+        .update(users)
+        .set({
+          headscale_user_id: hsUserId,
+          ...(isBootstrapOwner ? { role: "owner", caps: capsForRole("owner") } : {}),
+          updated_at: new Date(),
+        })
+        .where(eq(users.id, userId));
+    }
+
+    return resolveUserPrincipal({
+      kind: "proxy",
+      sessionId: "headscale-web",
+      userId,
+      profile: { name: name ?? `user ${hsUserId}`, email },
     });
   }
 

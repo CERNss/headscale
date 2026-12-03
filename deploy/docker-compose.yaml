@@ -1,0 +1,87 @@
+# headscale-plane deployment (drop-in for /root/headscale on the ops host).
+# Two images, one product: only headscale is reachable from the edge; the
+# console (headplane) lives on a private network that only headscale joins,
+# because it trusts the identity headers headscale injects.
+name: headscale
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    env_file: [.env, secret.env]
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB}
+      POSTGRES_USER: ${POSTGRES_USER}
+    volumes:
+      - ./data/postgres:/var/lib/postgresql/data
+    networks: [backend]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+
+  headscale:
+    image: ${HEADSCALE_IMAGE}
+    command: ["serve"]
+    restart: unless-stopped
+    env_file: [.env, secret.env]
+    depends_on:
+      postgres:
+        condition: service_healthy
+    volumes:
+      - ./config.yaml:/etc/headscale/config.yaml:ro
+      - ./data/headscale:/var/lib/headscale
+    tmpfs:
+      - /var/run/headscale
+    ports:
+      - "3478:3478/udp"
+    networks:
+      backend: {}
+      edge: {}
+      console:
+        ipv4_address: 172.31.250.2
+    healthcheck:
+      test: ["CMD", "headscale", "health"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  headplane:
+    image: ${HEADPLANE_IMAGE}
+    restart: unless-stopped
+    env_file: [.env, secret.env]
+    depends_on:
+      headscale:
+        condition: service_healthy
+    volumes:
+      - ./headplane/config.yaml:/etc/headplane/config.yaml:ro
+      - ./config.yaml:/etc/headscale/config.yaml:ro
+      - ./data/headplane:/var/lib/headplane
+    networks:
+      console:
+        ipv4_address: 172.31.250.3
+
+  npm:
+    image: jc21/nginx-proxy-manager:2
+    restart: unless-stopped
+    env_file: [.env]
+    ports:
+      - "80:80"
+      - "443:443"
+      - "81:81"
+    volumes:
+      - ./data/npm/data:/data
+      - ./data/npm/letsencrypt:/etc/letsencrypt
+    networks: [edge]
+
+networks:
+  backend:
+    internal: true
+  edge: {}
+  # headscale <-> headplane only. NPM must never join this network.
+  console:
+    internal: true
+    ipam:
+      config:
+        - subnet: 172.31.250.0/29

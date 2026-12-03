@@ -57,6 +57,9 @@ export async function createAppContext(config: HeadplaneConfig) {
           emailHeader: config.server.proxy_auth.email_header,
           nameHeader: config.server.proxy_auth.name_header,
           pictureHeader: config.server.proxy_auth.picture_header,
+          headscaleIdentity: config.server.proxy_auth.headscale_identity,
+          bootstrapOwners: config.server.proxy_auth.bootstrap_owners,
+          defaultRole: config.server.proxy_auth.default_role,
         }
       : undefined,
     db,

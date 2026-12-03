@@ -31,6 +31,14 @@ export async function loader({ request, context, url }: Route.LoaderArgs) {
   const qp = url.searchParams;
   const urlState = qp.get("s") ?? undefined;
 
+  // headscale-plane: sign-in is handled by headscale's own web login.
+  const webLoginUrl = config.server.proxy_auth?.headscale_identity
+    ? `${config.server.base_url}/web/login?return_to=${encodeURIComponent(config.server.base_path)}`
+    : undefined;
+  if (webLoginUrl && urlState === undefined) {
+    return redirect(webLoginUrl);
+  }
+
   const oidcService = oidc.state === "enabled" ? oidc.value : undefined;
   let oidcStatus: ReturnType<OidcService["status"]> | undefined;
   if (oidcService) {
@@ -61,6 +69,7 @@ export async function loader({ request, context, url }: Route.LoaderArgs) {
 
   return {
     isCookieSecureEnabled: config.server.cookie_secure,
+    webLoginUrl,
     isOidcConnectorEnabled,
     oidcErrorCodes,
     urlState,
@@ -77,7 +86,8 @@ function logLoginOidcError(context: string, error: OidcError): void {
 }
 
 export default function Page({ loaderData, actionData }: Route.ComponentProps) {
-  const { isCookieSecureEnabled, isOidcConnectorEnabled, oidcErrorCodes, urlState } = loaderData;
+  const { isCookieSecureEnabled, isOidcConnectorEnabled, oidcErrorCodes, urlState, webLoginUrl } =
+    loaderData;
 
   const [showCookieWarning, setShowCookieWarning] = useState(false);
   const [params] = useSearchParams();
@@ -116,7 +126,7 @@ export default function Page({ loaderData, actionData }: Route.ComponentProps) {
   }, [urlState, params]);
 
   if (urlState === "logout") {
-    return <Logout />;
+    return <Logout loginUrl={webLoginUrl} />;
   }
 
   const notice = urlState?.startsWith("error_") ? (
@@ -137,12 +147,18 @@ export default function Page({ loaderData, actionData }: Route.ComponentProps) {
   return (
     <Shell title="Sign in to Headplane">
       {notice}
-      {isOidcConnectorEnabled && (
+      {(isOidcConnectorEnabled || webLoginUrl) && (
         <>
           <Button
             className="w-full"
             nativeButton={false}
-            render={<RouterLink prefetch="none" reloadDocument to="/oidc/start" />}
+            render={
+              webLoginUrl ? (
+                <a href={webLoginUrl} />
+              ) : (
+                <RouterLink prefetch="none" reloadDocument to="/oidc/start" />
+              )
+            }
             variant="primary"
           >
             Continue with SSO
@@ -176,7 +192,7 @@ export default function Page({ loaderData, actionData }: Route.ComponentProps) {
           className="w-full"
           pending={navigation.state === "submitting"}
           type="submit"
-          variant={isOidcConnectorEnabled ? "secondary" : "primary"}
+          variant={isOidcConnectorEnabled || webLoginUrl ? "secondary" : "primary"}
         >
           Sign in with API key
         </Button>

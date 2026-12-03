@@ -22,6 +22,11 @@ export async function action({ request, context }: ActionFunctionArgs) {
   // with a logout state to prevent auto login again.
   let url = config.oidc?.disable_api_key_login ? "/login?s=logout" : "/login";
 
+  // headscale-plane: the session lives in headscale; clear it there too.
+  if (principal?.kind === "proxy" && config.server.proxy_auth?.headscale_identity) {
+    url = `${config.server.base_url}/web/logout`;
+  }
+
   // For OIDC sessions, redirect to the provider's RP-initiated logout
   // endpoint when explicitly enabled, so the upstream IdP session is also
   // ended. Disabled by default because the post_logout_redirect_uri must be

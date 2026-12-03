@@ -4,13 +4,19 @@ import Button from "~/components/button";
 
 import Shell from "./shell";
 
-export default function Logout() {
+export default function Logout({ loginUrl }: { loginUrl?: string }) {
   return (
     <Shell description="You can close this window." title="You're signed out">
       <Button
         className="w-full"
         nativeButton={false}
-        render={<RouterLink prefetch="none" reloadDocument to="/login" />}
+        render={
+          loginUrl ? (
+            <a href={loginUrl} />
+          ) : (
+            <RouterLink prefetch="none" reloadDocument to="/login" />
+          )
+        }
         variant="primary"
       >
         Sign in again

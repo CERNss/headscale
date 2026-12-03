@@ -145,6 +145,23 @@ type Config struct {
 	Policy PolicyConfig
 
 	Tuning Tuning
+
+	// headscale-plane: unified admin console.
+	Web WebConfig
+}
+
+// WebConfig configures the headscale-plane admin console (headplane proxied
+// behind headscale, logged in through headscale's own OIDC flow).
+type WebConfig struct {
+	Enabled bool
+	// Path is the public prefix proxied to the console, e.g. "/admin".
+	Path string
+	// Upstream is the headplane container, e.g. "http://headplane:3000".
+	// It must sit on a network only headscale can reach: headplane trusts
+	// the identity headers headscale injects.
+	Upstream string
+	// SessionMaxAge is how long a console login lasts.
+	SessionMaxAge time.Duration
 }
 
 type DNSConfig struct {
@@ -442,6 +459,12 @@ func LoadConfig(path string, isFile bool) error {
 	viper.AutomaticEnv()
 
 	viper.SetDefault("policy.mode", "file")
+
+	// headscale-plane
+	viper.SetDefault("web.enabled", false)
+	viper.SetDefault("web.path", "/admin")
+	viper.SetDefault("web.upstream", "http://headplane:3000")
+	viper.SetDefault("web.session_max_age", "24h")
 
 	viper.SetDefault("tls_letsencrypt_cache_dir", "/var/www/.cache")
 	viper.SetDefault("tls_letsencrypt_challenge_type", HTTP01ChallengeType)
@@ -811,6 +834,15 @@ func logtailConfig() LogTailConfig {
 
 	return LogTailConfig{
 		Enabled: enabled,
+	}
+}
+
+func webConfig() WebConfig {
+	return WebConfig{
+		Enabled:       viper.GetBool("web.enabled"),
+		Path:          strings.TrimSuffix(viper.GetString("web.path"), "/"),
+		Upstream:      viper.GetString("web.upstream"),
+		SessionMaxAge: viper.GetDuration("web.session_max_age"),
 	}
 }
 
@@ -1332,6 +1364,8 @@ func LoadServerConfig() (*Config, error) {
 		},
 
 		Policy: policyConfig(),
+
+		Web: webConfig(),
 
 		CLI: CLIConfig{
 			Address:  viper.GetString("cli.address"),

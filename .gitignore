@@ -1,0 +1,4 @@
+node_modules/
+headplane/build/
+.e2e/
+deploy/local/

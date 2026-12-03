@@ -40,6 +40,10 @@ func (v *VersionInfo) String() string {
 
 var buildInfo = sync.OnceValues(debug.ReadBuildInfo)
 
+// ReleaseVersion is set with -ldflags "-X .../types.ReleaseVersion=v..." by
+// headscale-plane builds, which compile from a subtree without module tags.
+var ReleaseVersion string
+
 var GetVersionInfo = sync.OnceValue(func() *VersionInfo {
 	info := &VersionInfo{
 		Version:   "dev",
@@ -61,6 +65,10 @@ var GetVersionInfo = sync.OnceValue(func() *VersionInfo {
 	// Extract version from module path or main version
 	if buildInfo.Main.Version != "" && buildInfo.Main.Version != "(devel)" {
 		info.Version = buildInfo.Main.Version
+	}
+
+	if ReleaseVersion != "" {
+		info.Version = ReleaseVersion
 	}
 
 	// Extract build settings

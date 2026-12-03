@@ -1,106 +1,96 @@
 import { describe, expect, test } from "vitest";
 
-import type { Principal } from "~/server/web/auth";
-import { findHeadscaleUserBySubject, ownsHeadscaleUser } from "~/server/web/headscale-identity";
-import type { User } from "~/types/User";
+import { createTestAuth } from "./create-auth";
 
-function makeUser(overrides: Partial<User> = {}): User {
-  return {
-    id: "1",
-    name: "test",
-    createdAt: "2024-01-01T00:00:00Z",
-    ...overrides,
-  };
+// headscale-plane: identity injected by headscale's /admin reverse proxy.
+function setup(bootstrapOwners?: string[], defaultRole = "auditor") {
+  return createTestAuth({
+    headscaleApiKey: "configured-headscale-key",
+    proxyAuth: {
+      enabled: true,
+      allowedCidrs: ["172.31.250.0/29"],
+      headscaleIdentity: true,
+      bootstrapOwners,
+      defaultRole,
+    },
+  });
 }
 
-function signedIn(subject: string, headscaleUserId?: string): Principal {
-  return {
-    kind: "oidc",
-    sessionId: "session",
-    user: { id: "hp-1", subject, role: "member", headscaleUserId },
-    profile: { name: "Alice" },
-  };
+function req(headers: Record<string, string>, from = "172.31.250.2") {
+  const request = new Request("http://localhost/admin/machines", { headers });
+  return { request, from };
 }
 
-describe("ownsHeadscaleUser", () => {
-  test("owns the linked Headscale user", () => {
-    expect(ownsHeadscaleUser(signedIn("sub-1", "1"), makeUser({ id: "1" }))).toBe(true);
-    expect(ownsHeadscaleUser(signedIn("sub-1", "2"), makeUser({ id: "1" }))).toBe(false);
+describe("headscale identity", () => {
+  test("binds the console user to the headscale user without linking", async () => {
+    const { auth } = setup();
+    const { request, from } = req({
+      "X-Headscale-User-Id": "7",
+      "X-Headscale-User-Email": "alice@example.com",
+      "X-Headscale-User-Name": encodeURIComponent("于辰宁"),
+    });
+    auth.registerRequestClientAddress(request, from);
+
+    const principal = await auth.require(request);
+    expect(principal.kind).toBe("proxy");
+    if (principal.kind === "proxy") {
+      expect(principal.user.subject).toBe("hs:7");
+      expect(principal.user.headscaleUserId).toBe("7");
+      expect(principal.user.role).toBe("owner"); // first user
+      expect(principal.profile.name).toBe("于辰宁");
+    }
+    expect(await auth.claimedHeadscaleUserIds()).toEqual(new Set(["7"]));
   });
 
-  test("owns the OIDC user whose providerId ends in their subject", () => {
-    const user = makeUser({ provider: "oidc", providerId: "https://idp.example.com/sub-1" });
-
-    expect(ownsHeadscaleUser(signedIn("sub-1"), user)).toBe(true);
-    expect(ownsHeadscaleUser(signedIn("sub-2"), user)).toBe(false);
-  });
-
-  test("decodes a URL-encoded subject", () => {
-    const user = makeUser({ provider: "oidc", providerId: "https://idp.example.com/a%7Cb" });
-
-    expect(ownsHeadscaleUser(signedIn("a|b"), user)).toBe(true);
-  });
-
-  test("never matches a subject on non-OIDC users or a missing providerId", () => {
-    for (const user of [
-      makeUser({ provider: "local", providerId: "https://idp.example.com/sub-1" }),
-      makeUser({ provider: "oidc" }),
-      makeUser({ provider: "oidc", providerId: "" }),
-    ]) {
-      expect(ownsHeadscaleUser(signedIn("sub-1"), user)).toBe(false);
+  test("second user gets the default role and its own binding", async () => {
+    const { auth } = setup();
+    for (const id of ["1", "2"]) {
+      const { request, from } = req({ "X-Headscale-User-Id": id });
+      auth.registerRequestClientAddress(request, from);
+      const p = await auth.require(request);
+      if (p.kind === "proxy") {
+        expect(p.user.headscaleUserId).toBe(id);
+        expect(p.user.role).toBe(id === "1" ? "owner" : "auditor");
+      }
     }
   });
 
-  test("API key sessions own no Headscale user", () => {
-    const principal: Principal = {
-      kind: "api_key",
-      sessionId: "session",
-      displayName: "API key",
-      apiKey: "hskey-api-x",
-    };
+  test("bootstrap owners match the OIDC identity, not email", async () => {
+    const { auth } = setup(["https://idp.example/boss-sub"]);
+    const first = req({ "X-Headscale-User-Id": "1" });
+    auth.registerRequestClientAddress(first.request, first.from);
+    await auth.require(first.request);
 
-    expect(ownsHeadscaleUser(principal, makeUser())).toBe(false);
-  });
-});
-
-describe("findHeadscaleUserBySubject", () => {
-  const oidcUser = makeUser({
-    id: "1",
-    provider: "oidc",
-    providerId: "https://idp.example.com/sub-1",
-    email: "alice@example.com",
-  });
-
-  const localUser = makeUser({
-    id: "2",
-    provider: "local",
-    email: "bob@example.com",
-  });
-
-  const users = [oidcUser, localUser];
-
-  test("matches by subject first", () => {
-    expect(findHeadscaleUserBySubject(users, "sub-1")).toBe(oidcUser);
-  });
-
-  test("falls back to email if no subject match", () => {
-    expect(findHeadscaleUserBySubject(users, "no-match", "bob@example.com")).toBe(localUser);
-  });
-
-  test("returns undefined if no email and no subject match", () => {
-    expect(findHeadscaleUserBySubject(users, "no-match")).toBeUndefined();
-  });
-
-  test("prefers subject match over email match", () => {
-    const otherOidc = makeUser({
-      id: "3",
-      provider: "oidc",
-      providerId: "https://idp.example.com/sub-2",
-      email: "alice@example.com",
+    // Same email as a bootstrap owner but a different subject: no promotion.
+    const impostor = req({
+      "X-Headscale-User-Id": "2",
+      "X-Headscale-User-Email": "boss@example.com",
+      "X-Headscale-User-Provider-Id": "https://idp.example/other-sub",
     });
+    auth.registerRequestClientAddress(impostor.request, impostor.from);
+    const ip = await auth.require(impostor.request);
+    expect(ip.kind === "proxy" && ip.user.role).toBe("auditor");
 
-    expect(findHeadscaleUserBySubject([oidcUser, otherOidc], "sub-2", "alice@example.com")).toBe(
-      otherOidc,
-    );
+    const boss = req({
+      "X-Headscale-User-Id": "3",
+      "X-Headscale-User-Provider-Id": "https://idp.example/boss-sub",
+    });
+    auth.registerRequestClientAddress(boss.request, boss.from);
+    const p = await auth.require(boss.request);
+    expect(p.kind === "proxy" && p.user.role).toBe("owner");
+  });
+
+  test("ignores identity headers from outside the headscale network", async () => {
+    const { auth } = setup();
+    const { request } = req({ "X-Headscale-User-Id": "1" });
+    auth.registerRequestClientAddress(request, "172.31.0.9");
+    await expect(auth.require(request)).rejects.toThrow("No session cookie found");
+  });
+
+  test("ignores non-numeric ids and generic proxy headers", async () => {
+    const { auth } = setup();
+    const { request, from } = req({ "X-Headscale-User-Id": "1 OR 1=1", "Remote-User": "alice" });
+    auth.registerRequestClientAddress(request, from);
+    await expect(auth.require(request)).rejects.toThrow("No session cookie found");
   });
 });

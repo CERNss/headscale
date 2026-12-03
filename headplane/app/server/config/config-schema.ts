@@ -64,6 +64,12 @@ const serverConfig = type({
     email_header: "string?",
     name_header: "string?",
     picture_header: "string?",
+    // headscale-plane: identity comes from headscale's own web login.
+    headscale_identity: "boolean?",
+    // OIDC identities (issuer/sub, as headscale stores provider_id) that are
+    // always owners. Used for migration and lock-out recovery.
+    bootstrap_owners: "string[]?",
+    default_role: "string?",
   },
 });
 
@@ -92,6 +98,10 @@ const partialServerConfig = type({
     email_header: "string?",
     name_header: "string?",
     picture_header: "string?",
+    // headscale-plane: identity comes from headscale's own web login.
+    headscale_identity: "boolean?",
+    bootstrap_owners: "string[]?",
+    default_role: "string?",
   },
 });
 
