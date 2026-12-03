@@ -25,13 +25,29 @@ func testWebConsole(t *testing.T, upstream string) *webConsole {
 func TestWebSessionSignVerify(t *testing.T) {
 	w := testWebConsole(t, "http://127.0.0.1:1")
 
-	good, _ := json.Marshal(webSession{UserID: 42, Expiry: time.Now().Add(time.Hour).Unix()})
+	exp := time.Now().Add(time.Hour).Unix()
+	w.sessions.Store("sid-1", exp)
+	good, _ := json.Marshal(webSession{ID: "sid-1", UserID: 42, Expiry: exp})
 	s, err := w.verify(w.sign(good))
 	if err != nil || s.UserID != 42 {
 		t.Fatalf("valid session rejected: %v", err)
 	}
 
-	expired, _ := json.Marshal(webSession{UserID: 42, Expiry: time.Now().Add(-time.Second).Unix()})
+	// Logout revokes the session even if the cookie is replayed.
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodGet, "/web/logout", nil)
+	req.AddCookie(&http.Cookie{Name: webSessionCookie, Value: w.sign(good)})
+	w.LogoutHandler(rec, req)
+	if _, err := w.verify(w.sign(good)); err == nil {
+		t.Fatal("session still valid after logout")
+	}
+
+	unknown, _ := json.Marshal(webSession{ID: "never-issued", UserID: 42, Expiry: exp})
+	if _, err := w.verify(w.sign(unknown)); err == nil {
+		t.Fatal("never-issued session accepted")
+	}
+
+	expired, _ := json.Marshal(webSession{ID: "sid-1", UserID: 42, Expiry: time.Now().Add(-time.Second).Unix()})
 	if _, err := w.verify(w.sign(expired)); err == nil {
 		t.Fatal("expired session accepted")
 	}

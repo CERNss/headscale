@@ -43,9 +43,12 @@ SSO 或 `bootstrap_owners` 出问题时：打开 `/admin/login?s=apikey`，填
 2. 传镜像：`docker save ... | ssh ... docker load`。
 3. `config.yaml` 追加 `deploy/headscale-web.yaml`。
 4. `headplane/config.yaml` 换成 `deploy/headplane.config.yaml`（删掉自带 `oidc:`，密钥仍走 secret.env）。
+   **同时删掉 secret.env 里的 `HEADPLANE_OIDC__*`**，否则残留变量会让 headplane 因 oidc 段不完整而起不来。
 5. compose 换成 `deploy/docker-compose.yaml`，`.env` 加 `HEADSCALE_IMAGE`、`HEADPLANE_IMAGE`。
 6. 停 headplane，`deploy/migrate-headplane-db.py data/headplane/hp_persist.db` 先演练再 `--apply`。
 7. NPM：`/admin` 的转发目标从 headplane:3000 改为 headscale:8080（全站都转给 headscale）。
 8. `docker compose up -d`；验证网页登录、设备登录、角色、旧设备在线。
+
+注意：网页会话存在 headscale 内存里，headscale 重启后所有人需要重新登录后台（设备不受影响）。
 
 回退：恢复备份的 compose/config/hp_persist.db，镜像换回官方。headscale 数据库没有任何改动。

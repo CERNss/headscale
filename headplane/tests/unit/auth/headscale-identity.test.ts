@@ -36,7 +36,7 @@ describe("headscale identity", () => {
     if (principal.kind === "proxy") {
       expect(principal.user.subject).toBe("hs:7");
       expect(principal.user.headscaleUserId).toBe("7");
-      expect(principal.user.role).toBe("owner"); // first user
+      expect(principal.user.role).toBe("auditor"); // first user is not owner
       expect(principal.profile.name).toBe("于辰宁");
     }
     expect(await auth.claimedHeadscaleUserIds()).toEqual(new Set(["7"]));
@@ -50,7 +50,7 @@ describe("headscale identity", () => {
       const p = await auth.require(request);
       if (p.kind === "proxy") {
         expect(p.user.headscaleUserId).toBe(id);
-        expect(p.user.role).toBe(id === "1" ? "owner" : "auditor");
+        expect(p.user.role).toBe("auditor");
       }
     }
   });

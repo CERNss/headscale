@@ -94,7 +94,7 @@ export interface AuthService {
   findOrCreateUser(
     subject: string,
     profile?: { name?: string; email?: string; picture?: string },
-    options?: { initialRole?: string; syncRole?: string },
+    options?: { initialRole?: string; syncRole?: string; firstUserIsOwner?: boolean },
   ): Promise<string>;
 
   linkHeadscaleUser(userId: string, headscaleUserId: string): Promise<boolean>;
@@ -473,7 +473,9 @@ export function createAuthService(opts: AuthServiceOptions): AuthService {
     const userId = await findOrCreateUser(
       `hs:${hsUserId}`,
       { name: name ?? `user ${hsUserId}`, email, picture },
-      { initialRole: opts.proxyAuth?.defaultRole },
+      // headscale-plane: owners only come from bootstrap_owners (or an owner
+      // promoting someone), never from being the first to sign in.
+      { initialRole: opts.proxyAuth?.defaultRole, firstUserIsOwner: false },
     );
 
     // Bootstrap owners match the immutable OIDC identity (issuer/sub), never
@@ -672,7 +674,7 @@ export function createAuthService(opts: AuthServiceOptions): AuthService {
   async function findOrCreateUser(
     subject: string,
     profile?: { name?: string; email?: string; picture?: string },
-    options?: { initialRole?: string; syncRole?: string },
+    options?: { initialRole?: string; syncRole?: string; firstUserIsOwner?: boolean },
   ): Promise<string> {
     const [existing] = await opts.db.select().from(users).where(eq(users.sub, subject)).limit(1);
 
@@ -708,7 +710,7 @@ export function createAuthService(opts: AuthServiceOptions): AuthService {
 
     const [{ count }] = await opts.db.select({ count: sql<number>`count(*)` }).from(users);
 
-    if (count === 1) {
+    if (count === 1 && options?.firstUserIsOwner !== false) {
       await opts.db
         .update(users)
         .set({ role: "owner", caps: capsForRole("owner") })

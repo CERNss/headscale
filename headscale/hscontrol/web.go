@@ -21,6 +21,7 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/juanfont/headscale/hscontrol/types"
@@ -61,8 +62,9 @@ type webLoginState struct {
 }
 
 type webSession struct {
-	UserID uint  `json:"u"`
-	Expiry int64 `json:"e"`
+	ID     string `json:"i"`
+	UserID uint   `json:"u"`
+	Expiry int64  `json:"e"`
 }
 
 // webConsole serves /web/* and proxies the console path to headplane.
@@ -71,6 +73,10 @@ type webConsole struct {
 	cfg    types.WebConfig
 	secret []byte
 	proxy  *httputil.ReverseProxy
+
+	// sessions holds live session IDs so logout revokes a session even if
+	// its cookie was copied. A headscale restart signs everyone out.
+	sessions sync.Map // id -> expiry (unix seconds)
 }
 
 func newWebConsole(h *Headscale) (*webConsole, error) {
@@ -166,6 +172,10 @@ func (w *webConsole) verify(value string) (*webSession, error) {
 	}
 
 	if time.Now().Unix() > s.Expiry {
+		return nil, errWebSessionInvalid
+	}
+
+	if _, live := w.sessions.Load(s.ID); !live {
 		return nil, errWebSessionInvalid
 	}
 
@@ -285,9 +295,16 @@ func (w *webConsole) authInfoFromCookie(rw http.ResponseWriter, req *http.Reques
 // updated from the verified claims.
 func (w *webConsole) finishLogin(rw http.ResponseWriter, req *http.Request, user *types.User, returnTo string) {
 	maxAge := w.cfg.SessionMaxAge
+	expiry := time.Now().Add(maxAge).Unix()
+	sid := rands.HexString(32)
+
+	w.pruneSessions()
+	w.sessions.Store(sid, expiry)
+
 	payload, err := json.Marshal(webSession{
+		ID:     sid,
 		UserID: user.ID,
-		Expiry: time.Now().Add(maxAge).Unix(),
+		Expiry: expiry,
 	})
 	if err != nil {
 		httpUserError(rw, err)
@@ -310,6 +327,12 @@ func (w *webConsole) finishLogin(rw http.ResponseWriter, req *http.Request, user
 
 // LogoutHandler clears the web session. Listens on /web/logout.
 func (w *webConsole) LogoutHandler(rw http.ResponseWriter, req *http.Request) {
+	if c, err := req.Cookie(webSessionCookie); err == nil { //nolint:noinlineerr
+		if s, err := w.verify(c.Value); err == nil { //nolint:noinlineerr
+			w.sessions.Delete(s.ID)
+		}
+	}
+
 	http.SetCookie(rw, &http.Cookie{ //nolint:gosec // deletion cookie
 		Name:   webSessionCookie,
 		Path:   "/",
@@ -359,6 +382,18 @@ func (w *webConsole) ProxyHandler(rw http.ResponseWriter, req *http.Request) {
 	}
 
 	w.proxy.ServeHTTP(rw, out)
+}
+
+func (w *webConsole) pruneSessions() {
+	now := time.Now().Unix()
+
+	w.sessions.Range(func(k, v any) bool {
+		if exp, ok := v.(int64); !ok || now > exp {
+			w.sessions.Delete(k)
+		}
+
+		return true
+	})
 }
 
 // headerSafe percent-encodes non-ASCII so names like 于辰宁 survive HTTP headers.
