@@ -46,7 +46,9 @@ SSO 或 `bootstrap_owners` 出问题时：打开 `/admin/login?s=apikey`，填
    **同时删掉 secret.env 里的 `HEADPLANE_OIDC__*`**，否则残留变量会让 headplane 因 oidc 段不完整而起不来。
 5. compose 换成 `deploy/docker-compose.yaml`，`.env` 加 `HEADSCALE_IMAGE`、`HEADPLANE_IMAGE`。
 6. 停 headplane，`deploy/migrate-headplane-db.py data/headplane/hp_persist.db` 先演练再 `--apply`。
-7. NPM：`/admin` 的转发目标从 headplane:3000 改为 headscale:8080（全站都转给 headscale）。
+7. **先**在 NPM 删掉 `/admin` 的自定义 location（全站都转给 headscale:8080），**再** `docker compose up -d`。
+   反过来做的话：NPM 会被一起重建，而 headplane 已不在 edge 网络，nginx 解析不到 `headplane`
+   直接拒绝启动，整站中断（2026-12-03 首次上线踩过，中断约 2 分钟）。
 8. `docker compose up -d`；验证网页登录、设备登录、角色、旧设备在线。
 
 注意：网页会话存在 headscale 内存里，headscale 重启后所有人需要重新登录后台（设备不受影响）。
