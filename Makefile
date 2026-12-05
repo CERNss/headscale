@@ -1,5 +1,5 @@
 # headscale-plane: two images, one product.
-HEADSCALE_UPSTREAM := v0.29.7
+HEADSCALE_UPSTREAM := v0.29.8
 HEADPLANE_UPSTREAM := 4d97ffd
 PLANE_REV          ?= 1
 # Reported version uses semver build metadata so it still compares equal to

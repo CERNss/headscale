@@ -3,7 +3,7 @@
 headscale + headplane 合成一个产品：两个镜像、一个入口、一次登录、一套用户。
 设计见 [DESIGN.md](DESIGN.md)。
 
-- 后端镜像 `headscale-plane/headscale`：headscale v0.29.7 + 网页登录/会话/`/admin` 反代
+- 后端镜像 `headscale-plane/headscale`：headscale v0.29.8 + 网页登录/会话/`/admin` 反代
 - 前端镜像 `headscale-plane/headplane`：headplane main 4d97ffd + 信任 headscale 身份
 
 谁都只登录一次：先登网页还是先登 Tailscale 客户端都一样，headscale 用户只有一条，
@@ -13,7 +13,7 @@ headscale + headplane 合成一个产品：两个镜像、一个入口、一次�
 
 ```sh
 make test     # headscale TestWeb*/OIDC + headplane 单测
-make images   # 两个 linux/amd64 镜像，tag v0.29.7-plane.N
+make images   # 两个 linux/amd64 镜像，tag v0.29.8-plane.N
 ```
 
 ## 和上游的差异
